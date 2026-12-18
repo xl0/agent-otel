@@ -5,7 +5,7 @@
 # present for Pro/Max after the first API response) and prints nothing. Run it next to the real
 # status line script, e.g. in ~/.claude/settings.json:
 #   "statusLine": {"type": "command", "command":
-#     "bash -c 'tee >(bash ~/projects/agent-otel/quota.sh >/dev/null 2>&1) | bash ~/.claude/statusline-command.sh'"}
+#     "bash -c 'tee >(bash ~/.claude/quota.sh >/dev/null 2>&1) | <your status line command>'"}
 #
 # Sends only when rate_limits differs from the last value the server accepted (kept in a cache
 # file), so a failed send is retried on the next render. The send is detached with setsid
