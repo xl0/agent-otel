@@ -1,0 +1,14 @@
+# systemd user unit. Install: systemctl --user link $PWD/agent-otel.service && systemctl --user enable --now agent-otel
+# Needs `loginctl enable-linger` to run while logged out.
+[Unit]
+Description=Claude Code OTel usage collector
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/projects/agent-otel/server.py --host 10.244.154.155 --port 4318
+# Also covers the ZeroTier address not being up yet at boot.
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

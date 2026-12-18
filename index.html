@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code usage</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --other: #9c9c9c; --miss: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --other: #6b6b6b; --miss: #eb6263;
+  }
+}
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 16px; }
+.filters { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; color: var(--ink-2); }
+select { font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+.tile .label { color: var(--ink-2); }
+.tile .value { font-size: 24px; font-weight: 600; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); margin-bottom: 8px; }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
+.toggle button { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; padding: 3px 10px; cursor: pointer; }
+.toggle button + button { border-left: 1px solid var(--border); }
+.toggle button[aria-pressed="true"] { color: var(--ink); background: var(--grid); font-weight: 500; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+  border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.seg:hover, .seg:focus { opacity: 0.8; outline: none; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); display: none; }
+#tip b { display: block; font-size: 14px; }
+#tip span { color: var(--ink-2); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink-2); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+#gaptable { margin-top: 16px; }
+.note { color: var(--ink-2); font-size: 12px; }
+.loading { opacity: 0.5; }
+</style>
+</head>
+<body>
+<main>
+<h1>Claude Code usage</h1>
+<div class="filters">
+  <label>Range <select id="days">
+    <option value="1">Today</option><option value="7">Last 7 days</option>
+    <option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option>
+    <option value="3650">All time</option></select></label>
+  <label>Metric <select id="metric">
+    <option value="cost_usd">Cost (USD, list price)</option><option value="output_tokens">Output tokens</option>
+    <option value="input_all">Input tokens (incl. cache)</option><option value="requests">Requests</option></select></label>
+  <label>Split by <select id="dim">
+    <option value="source">Source</option><option value="host">Host</option><option value="model">Model</option>
+    <option value="query_source">Query source</option><option value="service">Service</option></select></label>
+</div>
+<div id="content">
+  <div class="card tiles" id="tiles"></div>
+  <div class="card">
+    <div class="chart-head"><div class="legend" id="legend"></div>
+      <div class="toggle" id="bucket" role="group" aria-label="Bucket">
+        <button data-v="day" aria-pressed="true">Day</button><button data-v="hour" aria-pressed="false">Hour</button><button
+          data-v="hod" aria-pressed="false">Time of day</button></div></div>
+    <svg id="chart" height="260"></svg></div>
+  <div class="card"><h2>Quota</h2><p class="note" id="quota-note"></p>
+    <div class="legend" id="quotalegend"></div><svg id="quotachart" height="160"></svg></div>
+  <div class="card"><table id="table"></table></div>
+  <div class="card"><h2>Missing events</h2><p class="note" id="gaps-summary"></p>
+    <div id="gapcharts"></div><table id="gaptable"></table></div>
+</div>
+<p class="note">Cost is Claude Code's estimate at API list prices. On a subscription plan it is notional, not billed.
+Input tokens (incl. cache) = input + cache read + cache creation.</p>
+<div id="tip"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SLOTS = 7;  // 7 categorical slots + "Other"
+const fmt = (m, v) => m === "cost_usd" ? "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})
+  : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? (v / 1e3).toFixed(1) + "K" : Math.round(v).toLocaleString();
+const val = (r, m) => m === "input_all" ? r.input_tokens + r.cache_read_tokens + r.cache_creation_tokens : r[m] || 0;
+let rows = [], gaps = [], quota = [];  // /api/usage, /api/gaps, /api/quota rows
+
+async function load(quiet) {
+  if (!quiet) $("content").classList.add("loading");
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const q = `?days=${$("days").value}&tz=${encodeURIComponent(tz)}`;
+  [rows, gaps, quota] = await Promise.all(["api/usage", "api/gaps", "api/quota"].map(async u => (await fetch(u + q)).json()));
+  $("content").classList.remove("loading");
+  render();
+}
+
+function render() {
+  const m = $("metric").value, dim = $("dim").value;
+  const totals = {requests: 0, cost_usd: 0, output_tokens: 0, input_all: 0};
+  const byKey = new Map();  // series key -> {requests, tokens..., cost}
+  for (const r of rows) {
+    for (const k in totals) totals[k] += val(r, k);
+    const key = r[dim] ?? "(none)";
+    const a = byKey.get(key) || byKey.set(key, {requests: 0, input_tokens: 0, output_tokens: 0,
+      cache_read_tokens: 0, cache_creation_tokens: 0, cost_usd: 0}).get(key);
+    for (const k in a) a[k] += r[k] || 0;
+  }
+  // Series ordered by request count (not the metric), so a color stays with its entity when the
+  // metric changes; the source order is shared by both charts.
+  const byReq = d => { const c = new Map(); for (const r of rows) c.set(r[d] ?? "(none)", (c.get(r[d] ?? "(none)") || 0) + r.requests);
+    return [...c.keys()].sort((a, b) => c.get(b) - c.get(a)); };
+  const keys = byReq(dim), {series, names, color} = palette(keys);
+
+  $("tiles").replaceChildren(...[["Cost (list price)", fmt("cost_usd", totals.cost_usd)],
+    ["Requests", fmt("requests", totals.requests)], ["Output tokens", fmt("x", totals.output_tokens)],
+    ["Input tokens (incl. cache)", fmt("x", totals.input_all)],
+    ["Missing events", pct(sum(gaps, "missing"), sum(gaps, "received"))]].map(([l, v]) => {
+    const d = document.createElement("div"); d.className = "tile";
+    d.innerHTML = '<div class="label"></div><div class="value"></div>';
+    d.children[0].textContent = l; d.children[1].textContent = v; return d;
+  }));
+
+  $("legend").replaceChildren(...(names.length > 1 ? names : []).map(k => {
+    const s = document.createElement("span"); s.style.setProperty("--c", color(k)); s.textContent = k; return s;
+  }));
+
+  // Stacks per bucket. The server sends local hours "YYYY-MM-DD HH"; days and hours of day
+  // ("00".."23", summed over the range) are folded here, so switching bucket needs no fetch.
+  const b = $("bucket").querySelector('[aria-pressed="true"]').dataset.v, pad = x => String(x).padStart(2, "0");
+  const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const keyOf = b === "hod" ? r => r.bucket.slice(11) : b === "day" ? r => r.bucket.slice(0, 10) : r => r.bucket;
+  let buckets = [...Array(24).keys()].map(pad), label;
+  const first = [rows[0]?.bucket, gaps[0]?.bucket].filter(Boolean).sort()[0];
+  if (b === "hod") {
+    label = (k, need) => +k % [1, 2, 3, 6].find(e => e >= need) ? null : k + ":00";
+  } else {
+    buckets = [];
+    const d = first ? new Date(first.slice(0, 10) + "T" + (b === "day" ? "00" : first.slice(11)) + ":00")
+      : new Date(new Date().setMinutes(0, 0, 0)), now = new Date();
+    for (; d <= now; b === "day" ? d.setDate(d.getDate() + 1) : d.setHours(d.getHours() + 1))
+      buckets.push(b === "day" ? dayKey(d) : `${dayKey(d)} ${pad(d.getHours())}`);
+    buckets = [...new Set(buckets)];  // a DST fall-back repeats an hour
+    label = b === "day" ? (k, need, i) => (buckets.length - 1 - i) % need ? null : k.slice(5)
+      : (k, need) => {  // ticks on round hours; midnight shows the date
+        const every = [1, 2, 3, 6, 12, 24, 48, 72, 168, 336, 720].find(e => e >= need) ?? 720;
+        const abs = Math.round(Date.UTC(+k.slice(0, 4), k.slice(5, 7) - 1, +k.slice(8, 10)) / 36e5) + +k.slice(11);
+        return abs % every ? null : k.endsWith(" 00") ? k.slice(5, 10) : k.slice(11) + ":00";
+      };
+  }
+  const stack = new Map(buckets.map(k => [k, new Map()]));
+  for (const r of rows) {
+    const s = stack.get(keyOf(r)); if (!s) continue;
+    const k = series(r[dim] ?? "(none)"); s.set(k, (s.get(k) || 0) + val(r, m));
+  }
+  const disp = b === "hod" ? k => k + ":00" : k => k;
+
+  // Quota over the usage chart's time span (in time of day mode: first data hour to now).
+  const start = k => new Date(k.length > 10 ? k.replace(" ", "T") + ":00" : k + "T00:00");
+  let t0 = first ? start(first) : new Date(new Date().setMinutes(0, 0, 0)), t1 = new Date();
+  if (b !== "hod") {
+    t0 = start(buckets[0]); t1 = start(buckets.at(-1));
+    b === "day" ? t1.setDate(t1.getDate() + 1) : t1.setHours(t1.getHours() + 1);
+  }
+  const qs = QS.filter(s => quota.some(q => q[s.k + "_pct"] != null));
+  $("quota-note").textContent = (quota.length ? "" : "No samples yet: wire quota.sh into the status line. ") +
+    "Account-wide (includes claude.ai), in whole percent, sampled by quota.sh from the status line " +
+    "while an interactive session is open.";
+  $("quotalegend").replaceChildren(...(qs.length > 1 ? qs : []).map(s => {
+    const e = document.createElement("span"); e.style.setProperty("--c", s.color); e.textContent = s.name; return e;
+  }));
+  drawQuota($("quotachart"), quota, qs, t0 / 1000, t1 / 1000, b === "hod" ? null : {buckets, label});
+  drawChart($("chart"), buckets, stack, names, color, label, v => fmt(m, v), (k, d, v) => [fmt(m, v), `${k} · ${disp(d)}`]);
+
+  // Missing % per source: that source's missing events over its own events. Rates with different
+  // denominators don't stack, so each source with losses gets its own small chart.
+  const srcKeys = byReq("source");
+  for (const r of gaps) if (!srcKeys.includes(r.source ?? "(none)")) srcKeys.push(r.source ?? "(none)");
+  const sp = palette(srcKeys);
+  const g = new Map(buckets.map(k => [k, new Map()]));  // bucket -> series -> {received, missing}
+  const bySrc = new Map(srcKeys.map(k => [k, {received: 0, missing: 0}]));
+  for (const r of gaps) {
+    const src = r.source ?? "(none)", t = bySrc.get(src);
+    t.received += r.received; t.missing += r.missing;
+    const a = g.get(keyOf(r)); if (!a) continue;
+    const s = sp.series(src), c = a.get(s) || a.set(s, {received: 0, missing: 0}).get(s);
+    c.received += r.received; c.missing += r.missing;
+  }
+  const missing = sum(gaps, "missing"), received = sum(gaps, "received");
+  $("gaps-summary").textContent = `${missing.toLocaleString()} of ${(missing + received).toLocaleString()} events missing. ` +
+    "Missing = events Claude Code numbered that never arrived (counted when the next one does). " +
+    "Loss at the very end of a session leaves no trace.";
+  const lossy = sp.names.filter(k => [...g.values()].some(a => a.get(k)?.missing));
+  $("gapcharts").replaceChildren(...lossy.map(k => {
+    const d = document.createElement("div"), h = document.createElement("div");
+    h.className = "legend"; d.appendChild(h);
+    const sw = document.createElement("span"); sw.style.setProperty("--c", sp.color(k)); sw.textContent = k; h.appendChild(sw);
+    d.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg")).setAttribute("height", 110);
+    return d;
+  }));
+  lossy.forEach((k, i) => {
+    const tot = k === "Other" ? null : bySrc.get(k);
+    const rate = new Map([...g].map(([d, a]) => { const c = a.get(k);
+      return [d, new Map([[k, c && c.missing ? 100 * c.missing / (c.missing + c.received) : 0]])]; }));
+    drawChart($("gapcharts").children[i].lastChild, buckets, rate, [k], sp.color, label, v => +v.toFixed(2) + "%",
+      (_, d) => { const c = g.get(d).get(k);
+        return [pct(c.missing, c.received), `${c.missing} of ${c.missing + c.received} events · ${disp(d)}`]; },
+      tot && {value: 100 * tot.missing / (tot.missing + tot.received), text: "overall " + pct(tot.missing, tot.received)});
+  });
+  const gt = $("gaptable"); gt.replaceChildren();
+  const gh = gt.insertRow();
+  for (const h of ["Source", "Received", "Missing", "Missing %"]) {
+    const th = document.createElement("th"); th.textContent = h; gh.appendChild(th);
+  }
+  for (const [k, c] of bySrc) {
+    const tr = gt.insertRow();
+    for (const v of [k, c.received.toLocaleString(), c.missing.toLocaleString(), pct(c.missing, c.received)])
+      tr.insertCell().textContent = v;
+  }
+
+  const t = $("table"); t.replaceChildren();
+  const head = t.insertRow();
+  for (const h of [$("dim").selectedOptions[0].textContent, "Requests", "Input", "Cache read", "Cache write", "Output", "Cost"]) {
+    const th = document.createElement("th"); th.textContent = h; head.appendChild(th);
+  }
+  for (const k of keys) {
+    const a = byKey.get(k), tr = t.insertRow();
+    for (const v of [k, fmt("x", a.requests), fmt("x", a.input_tokens), fmt("x", a.cache_read_tokens),
+      fmt("x", a.cache_creation_tokens), fmt("x", a.output_tokens), fmt("cost_usd", a.cost_usd)])
+      tr.insertCell().textContent = v;
+  }
+}
+
+// Fixed-order colors for series keys; past SLOTS they fold into "Other".
+function palette(keys) {
+  const shown = keys.length > SLOTS + 1 ? keys.slice(0, SLOTS) : keys;
+  return {series: k => shown.includes(k) ? k : "Other",
+    names: keys.length > shown.length ? [...shown, "Other"] : shown,
+    color: k => k === "Other" ? "var(--other)" : `var(--s${shown.indexOf(k) + 1})`};
+}
+
+const sum = (rs, k) => rs.reduce((a, r) => a + r[k], 0);
+const pct = (missing, received) => missing + received ? (100 * missing / (missing + received)).toFixed(1) + "%" : "–";
+
+// Quota windows; 5-hour may be absent (e.g. Ultra reports only 7-day).
+const QS = [{k: "five_hour", name: "5-hour", color: "var(--s7)"}, {k: "seven_day", name: "7-day", color: "var(--s3)"}];
+
+// Window k's used % at time t: the last sample's value, or 0 once that window has reset.
+function quotaAt(quota, k, t) {
+  let q = null;
+  for (const s of quota) { if (s.time <= t) q = s; else break; }
+  const v = q?.[k + "_pct"];
+  return v == null ? null : q[k + "_resets_at"] && t >= q[k + "_resets_at"] ? 0 : v;
+}
+
+// Step lines on 0-100% over [t0, t1] (epoch seconds), with a crosshair tooltip. axis: the bar
+// charts' {buckets, label}, so the x labels sit exactly where theirs do; null for a plain time axis.
+function drawQuota(svg, quota, series, t0, t1, axis) {
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 56, B = 22, T = 8;
+  const x = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L);
+  const y = v => H - B - v / 100 * (H - B - T), pad = n => String(n).padStart(2, "0");
+  const NS = "http://www.w3.org/2000/svg", el = (tag, at) => {
+    const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+  const out = [];
+  for (const v of [0, 25, 50, 75, 100]) {
+    out.push(el("line", {x1: L, x2: W, y1: y(v), y2: y(v), stroke: v ? "var(--grid)" : "var(--axis)"}));
+    const t = el("text", {x: L - 8, y: y(v) + 4, "text-anchor": "end"}); t.textContent = v + "%"; out.push(t);
+  }
+  if (axis) {  // same placement as drawChart: bucket centers
+    const n = axis.buckets.length, band = (W - L) / n, need = Math.ceil(n / Math.floor((W - L) / 56));
+    axis.buckets.forEach((k, i) => {
+      const lab = axis.label(k, need, i); if (!lab) return;
+      const t = el("text", {x: L + band * (i + 0.5), y: H - 6, "text-anchor": "middle"}); t.textContent = lab; out.push(t);
+    });
+  }
+  // Otherwise time ticks on round local hours; midnight shows the date.
+  const every = [1, 2, 3, 6, 12, 24, 48, 72, 168, 336, 720].find(e => e >= (t1 - t0) / 3600 / Math.floor((W - L) / 64)) ?? 720;
+  for (let h = Math.ceil(t0 / 3600); !axis && h * 3600 <= t1; h++) {
+    const d = new Date(h * 36e5);
+    if ((Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 36e5) + d.getHours()) % every) continue;
+    const t = el("text", {x: x(h * 3600), y: H - 6, "text-anchor": "middle"});
+    t.textContent = d.getHours() ? pad(d.getHours()) + ":00" : `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    out.push(t);
+  }
+  const now = Date.now() / 1000;
+  for (const s of series) {
+    let d = "", prev = null;
+    quota.forEach((q, i) => {
+      const v = q[s.k + "_pct"], end = Math.min(quota[i + 1]?.time ?? now, t1), r = q[s.k + "_resets_at"];
+      if (v == null) { prev = null; return; }
+      for (const [a, z, val] of r && r < end ? [[q.time, r, v], [r, end, 0]] : [[q.time, end, v]]) {
+        if (z <= t0 || a >= t1) continue;
+        d += (prev === null ? `M${x(a)},` : "V") + y(val) + `H${x(z)}`;
+        prev = val;
+      }
+    });
+    if (!d) continue;
+    out.push(el("path", {d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    const last = quotaAt(quota, s.k, Math.min(now, t1));
+    if (last != null) {
+      out.push(el("circle", {cx: x(Math.min(now, t1)), cy: y(last), r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2}));
+      const t = el("text", {x: W, y: y(last) - 8, "text-anchor": "end"}); t.textContent = `${s.name} ${last}%`; out.push(t);
+    }
+  }
+  const cross = el("line", {y1: T, y2: H - B, stroke: "var(--axis)", visibility: "hidden"});
+  const hit = el("rect", {x: L, y: T, width: W - L, height: H - B - T, fill: "transparent"});
+  hit.addEventListener("pointermove", e => {
+    const px = e.clientX - svg.getBoundingClientRect().left, t = t0 + (px - L) / (W - L) * (t1 - t0);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    tip(e, series.map(s => { const v = quotaAt(quota, s.k, t); return `${s.name} ${v == null ? "–" : v + "%"}`; }).join(" · ") || "no data",
+      new Date(t * 1000).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}));
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); $("tip").style.display = "none"; });
+  svg.replaceChildren(...out, cross, hit);
+}
+
+// Stacked columns. stack: bucket -> Map(series -> value). label(bucket, need, i) -> axis text or null;
+// fmtV formats axis values; tipText(series, bucket, value) -> [value, label]; ref: {value, text} or null.
+function drawChart(svg, days, stack, names, color, label, fmtV, tipText, ref) {
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 56, B = 22, T = 8;
+  const max = Math.max(0, ref?.value ?? 0, ...[...stack.values()].map(s => [...s.values()].reduce((a, b) => a + b, 0)));
+  const step = niceStep(max / 4), top = Math.max(step, Math.ceil(max / step) * step);
+  const y = v => H - B - (v / top) * (H - B - T);
+  // Narrow bands (many hours) draw touching bars: no surface gap, no rounding.
+  const band = (W - L) / days.length, roomy = band >= 8, bw = Math.min(24, roomy ? band * 0.7 : band), gap = roomy ? 2 : 0;
+  const NS = "http://www.w3.org/2000/svg", el = (tag, at) => {
+    const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+  const out = [];
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    out.push(el("line", {x1: L, x2: W, y1: y(v), y2: y(v), stroke: v ? "var(--grid)" : "var(--axis)"}));
+    const t = el("text", {x: L - 8, y: y(v) + 4, "text-anchor": "end"}); t.textContent = fmtV(v); out.push(t);
+  }
+  const need = Math.ceil(days.length / Math.floor((W - L) / 56));
+  days.forEach((d, i) => {
+    const cx = L + band * (i + 0.5), lab = label(d, need, i);
+    if (lab) {
+      const t = el("text", {x: cx, y: H - 6, "text-anchor": "middle"}); t.textContent = lab; out.push(t);
+    }
+    let base = 0;
+    const segs = names.filter(k => stack.get(d).get(k) > 0);
+    segs.forEach((k, j) => {
+      const v = stack.get(d).get(k), y0 = y(base), y1 = y(base + v);
+      base += v;
+      const h = Math.max(1, y0 - y1 - (j ? gap : 0));  // surface gap between segments
+      const r = roomy && j === segs.length - 1 ? Math.min(4, h) : 0;  // rounded data-end, top segment only
+      const x = cx - bw / 2, yt = y0 - (j ? gap : 0) - h;
+      const p = el("path", {class: "seg", tabindex: 0, fill: color(k),
+        d: `M${x},${yt + h}V${yt + r}q0,-${r} ${r},-${r}h${bw - 2 * r}q${r},0 ${r},${r}V${yt + h}Z`});
+      const show = e => tip(e, ...tipText(k, d, v));
+      p.addEventListener("pointermove", show); p.addEventListener("focus", show);
+      p.addEventListener("pointerleave", () => $("tip").style.display = "none");
+      p.addEventListener("blur", () => $("tip").style.display = "none");
+      out.push(p);
+    });
+  });
+  if (ref) {  // dashed, over the bars, named at its right end
+    out.push(el("line", {x1: L, x2: W, y1: y(ref.value), y2: y(ref.value), stroke: "var(--ink-2)",
+      "stroke-width": 1.5, "stroke-dasharray": "6 4"}));
+    const t = el("text", {x: W, y: y(ref.value) - 5, "text-anchor": "end"}); t.textContent = ref.text; out.push(t);
+  }
+  svg.replaceChildren(...out);
+}
+
+function niceStep(x) {
+  if (!(x > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(x)), f = x / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+
+function tip(e, value, label) {
+  const t = $("tip"), r = e.clientX !== undefined && e.type !== "focus" ? null : e.target.getBoundingClientRect();
+  t.replaceChildren(Object.assign(document.createElement("b"), {textContent: value}),
+    Object.assign(document.createElement("span"), {textContent: label}));
+  t.style.display = "block";
+  t.style.left = (r ? r.right : e.clientX) + 12 + "px";
+  t.style.top = (r ? r.top : e.clientY) - 12 + "px";
+}
+
+$("days").onchange = () => load();
+// Bucket choice persists across reloads.
+const setBucket = v => {
+  for (const btn of $("bucket").children) btn.setAttribute("aria-pressed", btn.dataset.v === v);
+  localStorage.setItem("bucket", v);
+};
+setBucket(localStorage.getItem("bucket") || "day");
+$("bucket").onclick = e => {
+  if (!e.target.dataset.v) return;
+  setBucket(e.target.dataset.v);
+  render();
+};
+$("metric").onchange = render;
+$("dim").onchange = render;
+window.onresize = render;
+// Poll while visible; refresh at once when the tab comes back.
+setInterval(() => document.hidden || load(true), 30000);
+document.addEventListener("visibilitychange", () => document.hidden || load(true));
+load();
+</script>
+</body>
+</html>
