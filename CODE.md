@@ -29,10 +29,11 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
   full event JSON (`attrs`). The paired `api_response_body` (same `request_id`) fills in `usage`:
   the API's full usage object (thinking tokens, service tier, server tool use). `source` is the
   client's label from `OTEL_RESOURCE_ATTRIBUTES` (added by ALTER; keep it the last column).
-- `POST /v1/quota` -> `quota` table, one row per change (identical consecutive values from
-  either machine are dropped; the quota is per account). Stale samples are dropped too: an idle
-  session's status line keeps re-sending its last figure, so an earlier window or a lower % in
-  the same window is ignored. Time is the server's receive time.
+- `POST /v1/quota` -> `quota` table, one row per change *within a session*. An idle session's
+  status line keeps re-showing the figure from its last API response, so only a change within a
+  session is news; the latest row overall is the current account-wide value. Values can't be
+  compared across sessions: a partial reset lowers % without moving `resets_at`.
+  Time is the server's receive time.
   `GET /api/quota` returns the samples in range plus the last one before it. The page draws step
   lines (0-100%; a value drops to 0 at its `resets_at`) over the usage chart's time span.
   Above them, a meter per window as Claude's usage screen shows it: latest %, reset time, and a

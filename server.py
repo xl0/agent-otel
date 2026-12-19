@@ -155,18 +155,17 @@ class Store:
                 seven.get("used_percentage"), seven.get("resets_at")]
         if not all(v is None or isinstance(v, (int, float)) for v in vals):
             raise ValueError("non-numeric rate_limits")
+        sid = str(body.get("session_id"))
         with self.lock, self.db:
+            # Dedup per session: an idle session's status line keeps re-showing the figure from its
+            # last API response, so only a change within a session is news. A lower % can be real
+            # (a partial reset keeps resets_at), so values aren't compared across sessions.
             last = self.db.execute(
                 "SELECT five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at "
-                "FROM quota ORDER BY time DESC LIMIT 1").fetchone()
-            # Use only grows within a window, so an earlier window or a lower % in the same one
-            # is stale: an idle session's status line keeps re-sending what it last saw.
-            stale = last and any(None not in w and (w[1], w[0]) < (w[3], w[2]) for w in
-                                 [(*vals[:2], *last[:2]), (*vals[2:], *last[2:])])
-            if not stale and last != tuple(vals):  # both machines report the same account
+                "FROM quota WHERE session_id = ? ORDER BY time DESC LIMIT 1", (sid,)).fetchone()
+            if last != tuple(vals):
                 self.db.execute("INSERT INTO quota VALUES (unixepoch('subsec'), ?, ?, ?, ?, ?, ?, ?)",
-                                [str(body.get("host")), str(body.get("session_id")), *vals,
-                                 json.dumps(rl)])
+                                [str(body.get("host")), sid, *vals, json.dumps(rl)])
 
     def quota(self, days, tz):
         """Quota samples in the range, plus the last one before it (the value held at its start)."""
