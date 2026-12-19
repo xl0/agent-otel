@@ -30,9 +30,13 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
   the API's full usage object (thinking tokens, service tier, server tool use). `source` is the
   client's label from `OTEL_RESOURCE_ATTRIBUTES` (added by ALTER; keep it the last column).
 - `POST /v1/quota` -> `quota` table, one row per change (identical consecutive values from
-  either machine are dropped; the quota is per account). Time is the server's receive time.
+  either machine are dropped; the quota is per account). Stale samples are dropped too: an idle
+  session's status line keeps re-sending its last figure, so an earlier window or a lower % in
+  the same window is ignored. Time is the server's receive time.
   `GET /api/quota` returns the samples in range plus the last one before it. The page draws step
   lines (0-100%; a value drops to 0 at its `resets_at`) over the usage chart's time span.
+  Above them, a meter per window as Claude's usage screen shows it: latest %, reset time, and a
+  "now" tick at the elapsed share of the window (window start = `resets_at` - 5 h / 7 d).
 - Real data (Ultra plan): `rate_limits` has only `seven_day`, in whole percent; no `five_hour`.
 - `GET /api/gaps` (same params): events received and missing per (hour, source). Missing =
   holes in `event.sequence`, counted at the event after the hole. A session's source comes from
@@ -50,7 +54,7 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
 - The page folds hours into days / hours of day and pivots by dimension client-side, so only a
   range change refetches. `source` falls back to `host` where there's no label. Series colors
   follow request count order (stable across metric changes); sources share one order.
-- The page polls both endpoints every 30 s while visible. The bucket toggle persists in localStorage.
+- The page polls both endpoints every 30 s while visible. Range, metric, split and bucket persist in localStorage.
 
 ## Client configuration
 
