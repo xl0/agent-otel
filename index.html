@@ -129,10 +129,12 @@ function render() {
     for (const k in a) a[k] += r[k] || 0;
   }
   // Series ordered by request count (not the metric), so a color stays with its entity when the
-  // metric changes; the source order is shared by both charts.
+  // metric changes; the source order is shared by both charts. Models go by list price, then name,
+  // so their order doesn't shift as counts change.
   const byReq = d => { const c = new Map(); for (const r of rows) c.set(r[d] ?? "(none)", (c.get(r[d] ?? "(none)") || 0) + r.requests);
     return [...c.keys()].sort((a, b) => c.get(b) - c.get(a)); };
-  const keys = byReq(dim), {series, names, color} = palette(keys);
+  const keys = dim === "model" ? byReq(dim).sort((a, b) => price(b) - price(a) || a.localeCompare(b)) : byReq(dim);
+  const {series, names, color} = palette(keys);
 
   $("tiles").replaceChildren(...[["Cost (list price)", fmt("cost_usd", totals.cost_usd)],
     ["Requests", fmt("requests", totals.requests)], ["Output tokens", fmt("x", totals.output_tokens)],
@@ -253,6 +255,20 @@ function render() {
       tr.insertCell().textContent = v;
   }
 }
+
+// Output list price in $/MTok, from platform.claude.com/docs/en/about-claude/pricing (2026-12-20);
+// input is 1/5 of it for every model. Only orders the model series; unknown models sort last.
+const PRICE = {
+  "claude-opus-4-1": 75, "claude-opus-4": 75,
+  "claude-fable-5-1": 50, "claude-mythos-5-1": 50, "claude-fable-5": 50, "claude-mythos-5": 50,
+  "claude-fable-5-2": 40, "claude-mythos-5-2": 40,
+  "claude-opus-5": 25, "claude-opus-4-8": 25, "claude-opus-4-7": 25, "claude-opus-4-6": 25, "claude-opus-4-5": 25,
+  "claude-opus-5-5": 20,
+  "claude-sonnet-4-6": 15, "claude-sonnet-4-5": 15, "claude-sonnet-4": 15,
+  "claude-sonnet-5-5": 10, "claude-sonnet-5": 10,
+  "claude-haiku-4-5": 5, "claude-haiku-5-5": 0.5,
+};
+const price = m => PRICE[m.replace(/-\d{8}$/, "")] ?? 0;  // ids may carry a snapshot date
 
 // Fixed-order colors for series keys; past SLOTS they fold into "Other".
 function palette(keys) {
