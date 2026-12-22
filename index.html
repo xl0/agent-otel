@@ -112,7 +112,7 @@ async function load(quiet) {
   if (!quiet) $("content").classList.add("loading");
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const q = `?days=${$("days").value}&tz=${encodeURIComponent(tz)}`;
-  [rows, gaps, quota] = await Promise.all(["api/usage", "api/gaps", "api/quota"].map(async u => (await fetch(u + q)).json()));
+  [rows, gaps, quota] = await Promise.all(["api/usage", "api/gaps", "api/quota"].map(async u => (await fetch(u + q, {signal: AbortSignal.timeout(20000)})).json()));
   $("content").classList.remove("loading");
   render();
 }
@@ -465,8 +465,8 @@ $("bucket").onclick = e => {
 $("metric").onchange = render;
 $("dim").onchange = render;
 window.onresize = render;
-// Poll while visible; refresh at once when the tab comes back.
-setInterval(() => document.hidden || load(true), 30000);
+// Browsers slow or freeze timers in hidden tabs, so also refresh when the tab comes back.
+setInterval(() => load(true), 30000);
 document.addEventListener("visibilitychange", () => document.hidden || load(true));
 load();
 </script>

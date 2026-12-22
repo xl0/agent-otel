@@ -57,7 +57,7 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
   follow request count order (stable across metric changes); sources share one order.
   Models instead go by output list price (the page's `PRICE` table, from the pricing docs),
   then name, so their order and colors don't shift as counts change. Update it for new models.
-- The page polls both endpoints every 30 s while visible. Range, metric, split and bucket persist in localStorage.
+- The page polls its endpoints every 30 s, hidden or not, and on becoming visible. Range, metric, split and bucket persist in localStorage.
 
 ## Client configuration
 
