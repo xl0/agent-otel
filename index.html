@@ -48,6 +48,7 @@ svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nu
   border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); display: none; white-space: nowrap; }
 #tip b { display: block; font-size: 14px; }
 #tip span { color: var(--ink-2); }
+#tip .parts span:nth-child(even) { text-align: right; }
 #tip .parts { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; margin-top: 6px; padding-top: 6px;
   border-top: 1px solid var(--grid); font-size: 12px; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -156,7 +157,7 @@ function render() {
       const c = r[cross] ?? "(none)"; cost += r.cost_usd || 0; by.set(c, (by.get(c) || 0) + (r.cost_usd || 0));
     }
     s.onpointermove = e => tip(e, fmt("cost_usd", cost), `${k} · ${$("days").selectedOptions[0].textContent}`,
-      cross ? tipParts(by, "cost_usd") : []);
+      cross ? tipParts(by, "cost_usd") : [], dim === "model" ? priceParts(k) : []);
     s.onpointerleave = () => $("tip").style.display = "none";
     return s;
   }));
@@ -273,19 +274,35 @@ function render() {
   }
 }
 
-// Output list price in $/MTok, from platform.claude.com/docs/en/about-claude/pricing (2026-12-22);
-// input is 1/5 of it for every model. Only orders the model series; unknown models sort last.
+// List prices in $/MTok as [input, cache read, output], from
+// platform.claude.com/docs/en/about-claude/pricing (2026-12-22). A second triple applies to prompts
+// over 100K tokens. Cache writes are 1.25x (5m) and 2x (1h) input for every model.
+// Output price orders the model series; unknown models sort last.
 const PRICE = {
-  "claude-opus-4-1": 75, "claude-opus-4": 75,
-  "claude-fable-5-1": 50, "claude-mythos-5-1": 50, "claude-fable-5": 50, "claude-mythos-5": 50,
-  "claude-fable-5-2": 40, "claude-mythos-5-2": 40,
-  "claude-opus-5": 25, "claude-opus-4-8": 25, "claude-opus-4-7": 25, "claude-opus-4-6": 25, "claude-opus-4-5": 25,
-  "claude-opus-5-6": 20, "claude-opus-5-5": 20,
-  "claude-sonnet-4-6": 15, "claude-sonnet-4-5": 15, "claude-sonnet-4": 15,
-  "claude-sonnet-5-6": 10, "claude-sonnet-5-5": 10, "claude-sonnet-5": 10,
-  "claude-haiku-4-5": 5, "claude-haiku-5-5": 0.5,
+  "claude-opus-4-1": [15, 1.5, 75], "claude-opus-4": [15, 1.5, 75],
+  "claude-fable-5-1": [10, 0.25, 50], "claude-mythos-5-1": [10, 0.25, 50],
+  "claude-fable-5": [10, 1, 50], "claude-mythos-5": [10, 1, 50],
+  "claude-fable-5-2": [8, 0.2, 40], "claude-mythos-5-2": [8, 0.2, 40],
+  "claude-opus-5": [5, 0.5, 25], "claude-opus-4-8": [5, 0.5, 25], "claude-opus-4-7": [5, 0.5, 25],
+  "claude-opus-4-6": [5, 0.5, 25], "claude-opus-4-5": [5, 0.5, 25],
+  "claude-opus-5-6": [4, 0.2, 20], "claude-opus-5-5": [4, 0.2, 20],
+  "claude-sonnet-4-6": [3, 0.3, 15], "claude-sonnet-4-5": [3, 0.3, 15], "claude-sonnet-4": [3, 0.3, 15],
+  "claude-sonnet-5-6": [2, 0.1, 10], "claude-sonnet-5-5": [2, 0.1, 10], "claude-sonnet-5": [2, 0.2, 10],
+  "claude-haiku-4-5": [1, 0.1, 5], "claude-haiku-5-5": [0.1, 0.01, 0.5, 0.5, 0.05, 2.5],
 };
-const price = m => PRICE[m.replace(/-\d{8}$/, "")] ?? 0;  // ids may carry a snapshot date
+const prices = m => PRICE[m.replace(/-\d{8}$/, "")];  // ids may carry a snapshot date
+const price = m => prices(m)?.[2] ?? 0;
+// Tooltip rows for a model's prices; none if unknown.
+function priceParts(m) {
+  const p = prices(m); if (!p) return [];
+  const usd = v => "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 3});
+  const tiers = [p.slice(0, 3), p.slice(3)].filter(t => t.length);
+  const row = f => tiers.map(f).join(" · ");
+  return [["Per MTok, list price", tiers.length > 1 ? "≤100K · >100K prompt" : ""],
+    ["Input", row(t => usd(t[0]))], ["Cache read", row(t => usd(t[1]))],
+    ["Cache write 5m", row(t => usd(t[0] * 1.25))], ["Cache write 1h", row(t => usd(t[0] * 2))],
+    ["Output", row(t => usd(t[2]))]];
+}
 
 // Fixed-order colors for series keys; past SLOTS they fold into "Other".
 function palette(keys) {
@@ -453,12 +470,12 @@ function niceStep(x) {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 }
 
-// parts: optional [name, value] rows under the label.
-function tip(e, value, label, parts = []) {
+// groups: sections of [name, value] rows under the label; empty ones are skipped.
+function tip(e, value, label, ...groups) {
   const t = $("tip"), r = e.clientX !== undefined && e.type !== "focus" ? null : e.target.getBoundingClientRect();
   t.replaceChildren(Object.assign(document.createElement("b"), {textContent: value}),
     Object.assign(document.createElement("span"), {textContent: label}));
-  if (parts.length) {
+  for (const parts of groups) if (parts.length) {
     const g = Object.assign(document.createElement("div"), {className: "parts"});
     for (const x of parts.flat()) g.append(Object.assign(document.createElement("span"), {textContent: x}));
     t.append(g);

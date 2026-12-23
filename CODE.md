@@ -55,10 +55,11 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
 - The page folds hours into days / hours of day and pivots by dimension client-side, so only a
   range change refetches. `source` falls back to `host` where there's no label. Series colors
   follow request count order (stable across metric changes); sources share one order.
-  Models instead go by output list price (the page's `PRICE` table, from the pricing docs),
+  Models instead go by output list price (the page's `PRICE` table, $/MTok from the pricing docs),
   then name, so their order and colors don't shift as counts change. Update it for new models.
 - Hovering a usage bar segment breaks it down by model (split by source) or by source (split by model).
-  Hovering a legend entry shows its cost over the range, with the same breakdown.
+  Hovering a legend entry shows its cost over the range, with the same breakdown,
+  plus the per-MTok list prices for a model.
 - The page polls its endpoints every 30 s, hidden or not, and on becoming visible. Range, metric, split and bucket persist in localStorage.
 
 ## Client configuration
