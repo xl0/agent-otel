@@ -10,7 +10,7 @@
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
-  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --other: #9c9c9c; --miss: #ec4647;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --other: #9c9c9c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -18,7 +18,7 @@
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
-    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --other: #6b6b6b; --miss: #eb6263;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --other: #6b6b6b;
   }
 }
 body { margin: 0; background: var(--page); color: var(--ink);
@@ -45,9 +45,11 @@ svg { display: block; width: 100%; overflow: visible; }
 svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .seg:hover, .seg:focus { opacity: 0.8; outline: none; }
 #tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); display: none; }
+  border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); display: none; white-space: nowrap; }
 #tip b { display: block; font-size: 14px; }
 #tip span { color: var(--ink-2); }
+#tip .parts { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; margin-top: 6px; padding-top: 6px;
+  border-top: 1px solid var(--grid); font-size: 12px; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
 th { color: var(--ink-2); font-weight: 500; }
@@ -102,7 +104,7 @@ Input tokens (incl. cache) = input + cache read + cache creation.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const SLOTS = 7;  // 7 categorical slots + "Other"
+const SLOTS = 8;  // 8 categorical slots + "Other"
 const fmt = (m, v) => m === "cost_usd" ? "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})
   : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? (v / 1e3).toFixed(1) + "K" : Math.round(v).toLocaleString();
 const val = (r, m) => m === "input_all" ? r.input_tokens + r.cache_read_tokens + r.cache_creation_tokens : r[m] || 0;
@@ -135,6 +137,8 @@ function render() {
     return [...c.keys()].sort((a, b) => c.get(b) - c.get(a)); };
   const keys = dim === "model" ? byReq(dim).sort((a, b) => price(b) - price(a) || a.localeCompare(b)) : byReq(dim);
   const {series, names, color} = palette(keys);
+  const cross = {source: "model", model: "source"}[dim];  // tooltips break a series down by this
+  const tipParts = (by, m) => [...by].filter(p => p[1] > 0).sort((a, b) => b[1] - a[1]).map(([c, x]) => [c, fmt(m, x)]);
 
   $("tiles").replaceChildren(...[["Cost (list price)", fmt("cost_usd", totals.cost_usd)],
     ["Requests", fmt("requests", totals.requests)], ["Output tokens", fmt("x", totals.output_tokens)],
@@ -146,7 +150,15 @@ function render() {
   }));
 
   $("legend").replaceChildren(...(names.length > 1 ? names : []).map(k => {
-    const s = document.createElement("span"); s.style.setProperty("--c", color(k)); s.textContent = k; return s;
+    const s = document.createElement("span"); s.style.setProperty("--c", color(k)); s.textContent = k;
+    const by = new Map(); let cost = 0;  // over the whole range, whatever the metric
+    for (const r of rows) if (series(r[dim] ?? "(none)") === k) {
+      const c = r[cross] ?? "(none)"; cost += r.cost_usd || 0; by.set(c, (by.get(c) || 0) + (r.cost_usd || 0));
+    }
+    s.onpointermove = e => tip(e, fmt("cost_usd", cost), `${k} · ${$("days").selectedOptions[0].textContent}`,
+      cross ? tipParts(by, "cost_usd") : []);
+    s.onpointerleave = () => $("tip").style.display = "none";
+    return s;
   }));
 
   // Stacks per bucket. The server sends local hours "YYYY-MM-DD HH"; days and hours of day
@@ -173,9 +185,13 @@ function render() {
       };
   }
   const stack = new Map(buckets.map(k => [k, new Map()]));
+  const parts = new Map(buckets.map(k => [k, new Map()]));  // bucket -> series -> cross value -> metric
   for (const r of rows) {
     const s = stack.get(keyOf(r)); if (!s) continue;
     const k = series(r[dim] ?? "(none)"); s.set(k, (s.get(k) || 0) + val(r, m));
+    if (!cross) continue;
+    const ps = parts.get(keyOf(r)), p = ps.get(k) || ps.set(k, new Map()).get(k), c = r[cross] ?? "(none)";
+    p.set(c, (p.get(c) || 0) + val(r, m));
   }
   const disp = b === "hod" ? k => k + ":00" : k => k;
 
@@ -195,7 +211,8 @@ function render() {
   }));
   drawMeters($("quotameters"), quota, qs);
   drawQuota($("quotachart"), quota, qs, t0 / 1000, t1 / 1000, b === "hod" ? null : {buckets, label});
-  drawChart($("chart"), buckets, stack, names, color, label, v => fmt(m, v), (k, d, v) => [fmt(m, v), `${k} · ${disp(d)}`]);
+  drawChart($("chart"), buckets, stack, names, color, label, v => fmt(m, v), (k, d, v) => [fmt(m, v), `${k} · ${disp(d)}`,
+    tipParts(parts.get(d).get(k) || [], m)]);
 
   // Missing % per source: that source's missing events over its own events. Rates with different
   // denominators don't stack, so each source with losses gets its own small chart.
@@ -256,23 +273,23 @@ function render() {
   }
 }
 
-// Output list price in $/MTok, from platform.claude.com/docs/en/about-claude/pricing (2026-12-20);
+// Output list price in $/MTok, from platform.claude.com/docs/en/about-claude/pricing (2026-12-22);
 // input is 1/5 of it for every model. Only orders the model series; unknown models sort last.
 const PRICE = {
   "claude-opus-4-1": 75, "claude-opus-4": 75,
   "claude-fable-5-1": 50, "claude-mythos-5-1": 50, "claude-fable-5": 50, "claude-mythos-5": 50,
   "claude-fable-5-2": 40, "claude-mythos-5-2": 40,
   "claude-opus-5": 25, "claude-opus-4-8": 25, "claude-opus-4-7": 25, "claude-opus-4-6": 25, "claude-opus-4-5": 25,
-  "claude-opus-5-5": 20,
+  "claude-opus-5-6": 20, "claude-opus-5-5": 20,
   "claude-sonnet-4-6": 15, "claude-sonnet-4-5": 15, "claude-sonnet-4": 15,
-  "claude-sonnet-5-5": 10, "claude-sonnet-5": 10,
+  "claude-sonnet-5-6": 10, "claude-sonnet-5-5": 10, "claude-sonnet-5": 10,
   "claude-haiku-4-5": 5, "claude-haiku-5-5": 0.5,
 };
 const price = m => PRICE[m.replace(/-\d{8}$/, "")] ?? 0;  // ids may carry a snapshot date
 
 // Fixed-order colors for series keys; past SLOTS they fold into "Other".
 function palette(keys) {
-  const shown = keys.length > SLOTS + 1 ? keys.slice(0, SLOTS) : keys;
+  const shown = keys.length > SLOTS ? keys.slice(0, SLOTS) : keys;
   return {series: k => shown.includes(k) ? k : "Other",
     names: keys.length > shown.length ? [...shown, "Other"] : shown,
     color: k => k === "Other" ? "var(--other)" : `var(--s${shown.indexOf(k) + 1})`};
@@ -436,13 +453,21 @@ function niceStep(x) {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 }
 
-function tip(e, value, label) {
+// parts: optional [name, value] rows under the label.
+function tip(e, value, label, parts = []) {
   const t = $("tip"), r = e.clientX !== undefined && e.type !== "focus" ? null : e.target.getBoundingClientRect();
   t.replaceChildren(Object.assign(document.createElement("b"), {textContent: value}),
     Object.assign(document.createElement("span"), {textContent: label}));
+  if (parts.length) {
+    const g = Object.assign(document.createElement("div"), {className: "parts"});
+    for (const x of parts.flat()) g.append(Object.assign(document.createElement("span"), {textContent: x}));
+    t.append(g);
+  }
   t.style.display = "block";
-  t.style.left = (r ? r.right : e.clientX) + 12 + "px";
-  t.style.top = (r ? r.top : e.clientY) - 12 + "px";
+  // Flip to the left / shift up where it would leave the window.
+  const x = (r ? r.right : e.clientX) + 12, y = (r ? r.top : e.clientY) - 12;
+  t.style.left = (x + t.offsetWidth > innerWidth ? Math.max(0, (r ? r.left : e.clientX) - 12 - t.offsetWidth) : x) + "px";
+  t.style.top = Math.max(0, Math.min(y, innerHeight - t.offsetHeight)) + "px";
 }
 
 // All selections persist across reloads (a stored value no longer offered is ignored).
