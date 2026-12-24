@@ -4,6 +4,8 @@ A small self-hosted collector and usage page for [Claude Code](https://code.clau
 It receives the OpenTelemetry events Claude Code can emit, from any number of machines, and shows
 where your tokens go.
 
+![Usage page: cost per day by model, weekly quota, and totals per model](screenshot.png)
+
 - Cost, requests and tokens by source, host, model, query source or service; per day, hour or time of day.
 - Hover for breakdowns: a source by model, a model by source, plus list prices per million tokens.
 - Subscription quota over time (optional, via the status line).
