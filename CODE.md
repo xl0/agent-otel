@@ -41,7 +41,7 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
 - Real data (Ultra plan): `rate_limits` has only `seven_day`, in whole percent; no `five_hour`.
 - `GET /api/gaps` (same params): events received and missing per (hour, source). Missing =
   holes in `event.sequence`, counted at the event after the hole. A session's source comes from
-  its requests. The page shows a small chart per source with losses (its missing ÷ its own
+  its requests. The page shows (folded by default) a small chart per source with losses (its missing ÷ its own
   events; such rates don't stack), plus a per-source table and an overall % tile.
   The counter belongs to the process, not the session (after `/clear` the new session
   continues it), so within a session, ordered by time,
@@ -60,7 +60,8 @@ ZeroTier, keeps every event raw, and serves a usage summary page. Python stdlib 
 - Hovering a usage bar segment breaks it down by model (split by source) or by source (split by model).
   Hovering a legend entry shows its cost over the range, with the same breakdown,
   plus the per-MTok list prices for a model.
-- The page polls its endpoints every 30 s, hidden or not, and on becoming visible. Range, metric, split and bucket persist in localStorage.
+- The page polls its endpoints every 30 s, hidden or not, and on becoming visible. Range, metric, split, bucket
+  and the missing-events fold persist in localStorage.
 
 ## Client configuration
 

@@ -57,6 +57,8 @@ th { color: var(--ink-2); font-weight: 500; }
 th:first-child, td:first-child { text-align: left; }
 h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
 #gaptable { margin-top: 16px; }
+summary { cursor: pointer; }
+summary h2 { display: inline; }
 .note { color: var(--ink-2); font-size: 12px; }
 .loading { opacity: 0.5; }
 .meter { display: grid; grid-template-columns: minmax(140px, 220px) 1fr 48px; gap: 24px;
@@ -96,8 +98,8 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
   <div class="card"><h2>Quota</h2><div id="quotameters"></div><p class="note" id="quota-note"></p>
     <div class="legend" id="quotalegend"></div><svg id="quotachart" height="160"></svg></div>
   <div class="card"><table id="table"></table></div>
-  <div class="card"><h2>Missing events</h2><p class="note" id="gaps-summary"></p>
-    <div id="gapcharts"></div><table id="gaptable"></table></div>
+  <details class="card" id="gaps"><summary><h2>Missing events</h2></summary><p class="note" id="gaps-summary"></p>
+    <div id="gapcharts"></div><table id="gaptable"></table></details>
 </div>
 <p class="note">Cost is Claude Code's estimate at API list prices. On a subscription plan it is notional, not billed.
 Input tokens (incl. cache) = input + cache read + cache creation.</p>
@@ -507,6 +509,11 @@ $("bucket").onclick = e => {
 $("metric").onchange = render;
 $("dim").onchange = render;
 window.onresize = render;
+$("gaps").open = localStorage.getItem("gaps") === "open";
+$("gaps").ontoggle = () => {
+  localStorage.setItem("gaps", $("gaps").open ? "open" : "folded");
+  render();  // folded charts may have been drawn without a width
+};
 // Browsers slow or freeze timers in hidden tabs, so also refresh when the tab comes back.
 setInterval(() => load(true), 30000);
 document.addEventListener("visibilitychange", () => document.hidden || load(true));
